@@ -2,15 +2,12 @@
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
-  const VER = '0.5.2';
+  const VER = '0.5';
   const PATCH = [
-    ['0.5.2', 'When USDA search is down, brand search falls back to Open Food Facts. Test key now says when the problem is on USDA\'s side.'],
-    ['0.5.1', 'Fixed brand search failing with USDA error 400.'],
-    ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names.'],
+    ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names. Brand search falls back to Open Food Facts when USDA is down.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
-    ['0.2.1', 'New Ridgeline logo and app icon.'],
-    ['0.2', 'Cook this: log a recipe the way you actually made it, as a dated batch. Six themes (Pine is the new default). Protein, carbs and fat up top. Test key button and clearer search errors.'],
+    ['0.2', 'Cook this: log a recipe the way you actually made it, as a dated batch. Six themes (Pine is the new default). Protein, carbs and fat up top. Test key button and clearer search errors. Ridgeline logo.'],
     ['0.1', 'First build: Today log by meal, food search (USDA), barcode scanning (USDA + Open Food Facts), custom foods, recipes, saved meals, month history and goals.']
   ];
   const LATER = ['Adaptive calorie goal that learns your real maintenance from your logs'];
