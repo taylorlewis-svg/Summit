@@ -2,8 +2,9 @@
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
-  const VER = '0.5.1';
+  const VER = '0.5.2';
   const PATCH = [
+    ['0.5.2', 'When USDA search is down, brand search falls back to Open Food Facts. Test key now says when the problem is on USDA\'s side.'],
     ['0.5.1', 'Fixed brand search failing with USDA error 400.'],
     ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
@@ -329,6 +330,11 @@
     return out.sort((a, b) => b[0] - a[0]).slice(0, 40).map(a => dbFood(a[1]));
   }
 
+  // backup brand search when USDA is down: Open Food Facts, US products
+  async function searchOFF(q) {
+    const d = await getJSON('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=30&tagtype_0=countries&tag_contains_0=contains&tag_0=united-states&fields=code,product_name,generic_name,brands,serving_size,serving_quantity,nutriments&search_terms=' + encodeURIComponent(q));
+    return (d.products || []).filter(p => p.code && (p.product_name || p.generic_name)).map(p => fromOFF(p, p.code)).filter(f => f.n.kcal || f.n.pro || f.n.carb || f.n.fat);
+  }
   async function searchUSDA(q) {
     const u = 'https://api.nal.usda.gov/fdc/v1/foods/search?api_key=' + encodeURIComponent(usdaKey()) + '&pageSize=30&query=' + encodeURIComponent(q) +
       '&dataType=' + encodeURIComponent(DB ? 'Branded' : 'Foundation,SR Legacy,Survey (FNDDS),Branded');
@@ -375,7 +381,7 @@
       out.textContent = (S.settings.key ? 'Your key works.' : 'The shared demo key works, but it only allows a few searches an hour.') + ' USDA found ' + fint(d.totalHits || 0) + ' results for "apple".';
     } catch (e) {
       out.className = 'keyres bad';
-      out.textContent = netErr(e);
+      out.textContent = e.message === 'http' && (e.status === 400 || e.status >= 500) ? "USDA's food service is returning errors right now (error " + e.status + '). This is on their end, not a problem with your key. Search falls back to Open Food Facts until it recovers.' : netErr(e);
     }
   }
   // put an online food into the local library (reusing an existing copy)
@@ -727,6 +733,7 @@
       if (loc.length) h += `<h2>Saved</h2><div class="card flush">${loc.slice(0, 30).map(([k, id]) => pickRow(k, id)).join('')}</div>`;
       if (P.db && P.db.length) h += `<h2>Common foods</h2><div class="card flush">${P.db.slice(0, P.dbMore ? 40 : 12).map((f, i) => { const sv = f.sv[0], n = scaleN(f.n, sv.m); return `<button class="li" data-act="pickDb" data-i="${i}"><div class="grow"><div class="t1"><span class="nm">${esc(f.name)}</span></div><div class="t2">${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}${P.db.length > 12 && !P.dbMore ? '<button class="li" data-act="dbMore"><div class="grow t2" style="text-align:center;color:var(--blue);font-weight:600">Show more common foods</div></button>' : ''}</div>`;
       h += DB ? '<h2>Brands and packaged foods (online)</h2>' : '<h2>USDA database (online)</h2>';
+      if (!P.busy && !P.err && P.via === 'off' && P.results && P.rq === P.q.trim()) h += '<p class="hint" style="margin:-4px 4px 8px">USDA search is not responding, so these come from Open Food Facts.</p>';
       if (P.busy) h += '<p class="empty"><span class="spin"></span>Searching...</p>';
       else if (P.err) h += `<p class="empty warn">${esc(P.err)}</p>`;
       else if (P.results && P.rq === P.q.trim()) {
@@ -767,9 +774,14 @@
     P.busy = true; P.err = '';
     searchT = setTimeout(async () => {
       try {
-        const res = await searchUSDA(q);
+        let res, via = 'usda';
+        try { res = await searchUSDA(q); }
+        catch (e) {
+          if (!navigator.onLine) throw e;
+          try { res = await searchOFF(q); via = 'off'; } catch (e2) { throw e; }
+        }
         if (!P || P.q.trim() !== q) return;
-        P.results = res; P.rq = q; P.busy = false;
+        P.results = res; P.rq = q; P.busy = false; P.via = via;
       } catch (e) {
         if (!P || P.q.trim() !== q) return;
         P.busy = false;
