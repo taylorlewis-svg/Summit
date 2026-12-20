@@ -3,7 +3,7 @@
 Formerly Caliber. 
 Personal calorie and nutrient tracker. Open it at https://taylorlewis-svg.github.io/Caliber/ and use Share > Add to Home Screen on iPhone.
 
-Version 0.4. All data is stored on the device (localStorage); use Setup > Save backup to keep a copy.
+Version 0.5. All data is stored on the device (localStorage); use Setup > Save backup to keep a copy.
 
 ## Food data
 

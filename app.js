@@ -2,8 +2,9 @@
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
-  const VER = '0.4';
+  const VER = '0.5';
   const PATCH = [
+    ['0.5', 'Bolder themes: colored header, tinted summary and accents throughout. Favorite stars stay visible on long food names.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
     ['0.2.1', 'New Ridgeline logo and app icon.'],
@@ -110,7 +111,7 @@
   const THEMES = [
     ['pine', 'Pine', '#f3f6f2', '#2f7a52', '#14231b'],
     ['glacier', 'Glacier', '#f4f6fb', '#2563eb', '#0f1a2e'],
-    ['alpenglow', 'Alpenglow', '#fbf5f2', '#d4574b', '#2a1d1a'],
+    ['alpenglow', 'Alpenglow', '#fbf4f7', '#c2416b', '#2a1a21'],
     ['canyon', 'Canyon', '#f6f1e8', '#b4562a', '#2b2118'],
     ['granite', 'Granite', '#1c1e21', '#f08a3c', '#ecebe8'],
     ['night', 'Summit Night', '#121b2e', '#7cc4ff', '#e6edf7']
@@ -118,8 +119,7 @@
   function applyTheme() {
     const t = THEMES.find(x => x[0] === S.settings.theme) || THEMES[0];
     if (t[0] === 'pine') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t[0];
-    const dark = t[0] === 'granite' || t[0] === 'night';
-    document.querySelector('meta[name=theme-color]').content = dark ? t[2] : '#ffffff';
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--hb').trim() || '#2e6a47';
   }
 
   /* ---------- goals ---------- */
@@ -451,7 +451,7 @@
       h += `<div class="card flush meal"><div class="mh"><h3 class="grow">${name}</h3><span class="kc">${arr.length ? fint(sn.kcal) + ' kcal' : ''}</span><button class="dots" data-act="slotMenu" data-s="${s}" aria-label="${name} options">•••</button><button class="plus" data-act="add" data-s="${s}" aria-label="Add to ${name}">+</button></div>`;
       for (const e of arr) {
         const n = entryN(e);
-        h += `<button class="li" data-act="entry" data-s="${s}" data-id="${e.id}"><div class="grow"><div class="t1">${esc(e.name)}</div><div class="t2">${e.k === 'quick' ? 'Quick add' : esc(fq(e.q) + ' × ' + e.sl)} · ${pcf(n)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
+        h += `<button class="li" data-act="entry" data-s="${s}" data-id="${e.id}"><div class="grow"><div class="t1"><span class="nm">${esc(e.name)}</span></div><div class="t2">${e.k === 'quick' ? 'Quick add' : esc(fq(e.q) + ' × ' + e.sl)} · ${pcf(n)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
       }
       h += '</div>';
     }
@@ -481,17 +481,17 @@
     if (recTab === 'recipes') {
       h += `<p class="sm mute" style="margin:0 4px 10px">A recipe is your template, like chili or overnight oats. When you make it, tap <b>Cook this</b> and enter what you actually used. That batch is what you log.</p><button class="btn pri full" data-act="newRecipe" style="margin-bottom:12px">+ New recipe</button>`;
       const list = Object.values(S.recipes).sort((a, b) => a.name.localeCompare(b.name));
-      h += list.length ? `<div class="card flush">${list.map(r => { const n = resolve('recipe', r.id).n; return `<div class="lrow"><button class="li" data-act="editRecipe" data-id="${r.id}"><div class="grow"><div class="t1">${esc(r.name)}</div><div class="t2">${r.items.length} ingredient${r.items.length === 1 ? '' : 's'} · makes ${fq(r.yields)} · ${fint(n.kcal)} kcal/serv</div></div></button><button class="btn sm cook" data-act="cook" data-id="${r.id}">Cook this</button></div>`; }).join('')}</div>` : '<p class="empty">No recipes yet.</p>';
+      h += list.length ? `<div class="card flush">${list.map(r => { const n = resolve('recipe', r.id).n; return `<div class="lrow"><button class="li" data-act="editRecipe" data-id="${r.id}"><div class="grow"><div class="t1"><span class="nm">${esc(r.name)}</span></div><div class="t2">${r.items.length} ingredient${r.items.length === 1 ? '' : 's'} · makes ${fq(r.yields)} · ${fint(n.kcal)} kcal/serv</div></div></button><button class="btn sm cook" data-act="cook" data-id="${r.id}">Cook this</button></div>`; }).join('')}</div>` : '<p class="empty">No recipes yet.</p>';
       const bl = batchList().slice(0, 15);
-      if (bl.length) h += `<h2>Batches you've cooked</h2><div class="card flush">${bl.map(b => { const r = resolve('batch', b.id); return `<button class="li" data-act="editBatch" data-id="${b.id}"><div class="grow"><div class="t1">${esc(b.name)}</div><div class="t2">${esc(fdate(b.date))} · makes ${fq(b.yields)}${b.cookedG ? ' · ' + fint(b.cookedG) + ' g cooked' : ''}</div></div><div class="kc">${fint(r.n.kcal)}<small> /serv</small></div></button>`; }).join('')}</div>`;
+      if (bl.length) h += `<h2>Batches you've cooked</h2><div class="card flush">${bl.map(b => { const r = resolve('batch', b.id); return `<button class="li" data-act="editBatch" data-id="${b.id}"><div class="grow"><div class="t1"><span class="nm">${esc(b.name)}</span></div><div class="t2">${esc(fdate(b.date))} · makes ${fq(b.yields)}${b.cookedG ? ' · ' + fint(b.cookedG) + ' g cooked' : ''}</div></div><div class="kc">${fint(r.n.kcal)}<small> /serv</small></div></button>`; }).join('')}</div>`;
     } else if (recTab === 'favs') {
       h += `<p class="sm mute" style="margin:0 4px 10px">Favorites show up under ★ when you add food to a meal. Search the database or scan barcodes here to build your list ahead of time.</p><button class="btn pri full" data-act="addFavs" style="margin-bottom:12px">+ Add favorites</button>`;
       const list = favList();
-      h += list.length ? `<div class="card flush">${list.map(([k, id]) => { const r = resolve(k, id), sv = r.sv[r.def] || r.sv[0], n = scaleN(r.n, sv.m); return `<button class="li" data-act="favOpen" data-k="${k}" data-id="${esc(id)}"><div class="grow"><div class="t1">${esc(r.name)}${k !== 'food' ? `<span class="tag">${k === 'recipe' ? 'Recipe' : k === 'batch' ? 'Batch' : 'Meal'}</span>` : ''}</div><div class="t2">${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No favorites yet.</p>';
+      h += list.length ? `<div class="card flush">${list.map(([k, id]) => { const r = resolve(k, id), sv = r.sv[r.def] || r.sv[0], n = scaleN(r.n, sv.m); return `<button class="li" data-act="favOpen" data-k="${k}" data-id="${esc(id)}"><div class="grow"><div class="t1"><span class="nm">${esc(r.name)}</span>${k !== 'food' ? `<span class="tag">${k === 'recipe' ? 'Recipe' : k === 'batch' ? 'Batch' : 'Meal'}</span>` : ''}</div><div class="t2">${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No favorites yet.</p>';
     } else if (recTab === 'meals') {
       h += `<p class="sm mute" style="margin:0 4px 10px">A meal is a group of foods and recipes you often eat together, like your usual breakfast. Log it in one tap. You can also save one from a meal's ••• menu on Today.</p><button class="btn pri full" data-act="newMeal" style="margin-bottom:12px">+ New meal</button>`;
       const list = Object.values(S.meals).sort((a, b) => a.name.localeCompare(b.name));
-      h += list.length ? `<div class="card flush">${list.map(m => { const n = itemsN(m.items); return `<button class="li" data-act="editMeal" data-id="${m.id}"><div class="grow"><div class="t1">${esc(m.name)}</div><div class="t2">${m.items.length} item${m.items.length === 1 ? '' : 's'} · ${pcf(n)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No meals yet.</p>';
+      h += list.length ? `<div class="card flush">${list.map(m => { const n = itemsN(m.items); return `<button class="li" data-act="editMeal" data-id="${m.id}"><div class="grow"><div class="t1"><span class="nm">${esc(m.name)}</span></div><div class="t2">${m.items.length} item${m.items.length === 1 ? '' : 's'} · ${pcf(n)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No meals yet.</p>';
     } else {
       h += `<button class="btn pri full" data-act="newFood" style="margin-bottom:10px">+ Create a food</button><div class="search">${ICON.search}<input type="search" placeholder="Filter your foods" data-f="recQ" value="${esc(recQ)}"></div>`;
       const q = recQ.toLowerCase();
@@ -503,7 +503,7 @@
   const batchList = () => Object.values(S.batches).sort((a, b) => (b.date + b.made).localeCompare(a.date + a.made));
   function foodRow(f, act) {
     const sv = f.sv[f.def || 0] || f.sv[0], n = scaleN(f.n, sv.m);
-    return `<button class="li" data-act="${act}" data-id="${esc(f.id)}"><div class="grow"><div class="t1">${esc(f.name)}${f.src === 'custom' ? '<span class="tag g">Mine</span>' : ''}</div><div class="t2">${f.brand ? esc(f.brand) + ' · ' : ''}${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
+    return `<button class="li" data-act="${act}" data-id="${esc(f.id)}"><div class="grow"><div class="t1"><span class="nm">${esc(f.name)}</span>${f.src === 'custom' ? '<span class="tag g">Mine</span>' : ''}</div><div class="t2">${f.brand ? esc(f.brand) + ' · ' : ''}${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
   }
 
   function vSetup() {
@@ -598,7 +598,7 @@
     const r = resolve(k, id);
     if (!r) return '';
     const sv = r.sv[r.def] || r.sv[0], n = scaleN(r.n, sv.m);
-    return `<button class="li" data-act="pickLocal" data-k="${k}" data-id="${esc(id)}"><div class="grow"><div class="t1">${esc(r.name)}${isFav(k, id) ? '<span class="fv">★</span>' : ''}${k !== 'food' ? `<span class="tag">${k === 'recipe' ? 'Recipe' : k === 'batch' ? 'Batch' : 'Meal'}</span>` : ''}</div><div class="t2">${extra || (r.sub && k === 'food' ? esc(r.sub) + ' · ' : '') + esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
+    return `<button class="li" data-act="pickLocal" data-k="${k}" data-id="${esc(id)}"><div class="grow"><div class="t1"><span class="nm">${esc(r.name)}</span>${isFav(k, id) ? '<span class="fv">★</span>' : ''}${k !== 'food' ? `<span class="tag">${k === 'recipe' ? 'Recipe' : k === 'batch' ? 'Batch' : 'Meal'}</span>` : ''}</div><div class="t2">${extra || (r.sub && k === 'food' ? esc(r.sub) + ' · ' : '') + esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`;
   }
   function pickBody() {
     const q = P.q.trim().toLowerCase();
@@ -611,12 +611,12 @@
       if (allow('recipe')) for (const r of Object.values(S.recipes)) if (m(r.name)) loc.push(['recipe', r.id]);
       if (allow('meal')) for (const x of Object.values(S.meals)) if (m(x.name)) loc.push(['meal', x.id]);
       if (loc.length) h += `<h2>Saved</h2><div class="card flush">${loc.slice(0, 30).map(([k, id]) => pickRow(k, id)).join('')}</div>`;
-      if (P.db && P.db.length) h += `<h2>Common foods</h2><div class="card flush">${P.db.slice(0, P.dbMore ? 40 : 12).map((f, i) => { const sv = f.sv[0], n = scaleN(f.n, sv.m); return `<button class="li" data-act="pickDb" data-i="${i}"><div class="grow"><div class="t1">${esc(f.name)}</div><div class="t2">${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}${P.db.length > 12 && !P.dbMore ? '<button class="li" data-act="dbMore"><div class="grow t2" style="text-align:center;color:var(--blue);font-weight:600">Show more common foods</div></button>' : ''}</div>`;
+      if (P.db && P.db.length) h += `<h2>Common foods</h2><div class="card flush">${P.db.slice(0, P.dbMore ? 40 : 12).map((f, i) => { const sv = f.sv[0], n = scaleN(f.n, sv.m); return `<button class="li" data-act="pickDb" data-i="${i}"><div class="grow"><div class="t1"><span class="nm">${esc(f.name)}</span></div><div class="t2">${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}${P.db.length > 12 && !P.dbMore ? '<button class="li" data-act="dbMore"><div class="grow t2" style="text-align:center;color:var(--blue);font-weight:600">Show more common foods</div></button>' : ''}</div>`;
       h += DB ? '<h2>Brands and packaged foods (online)</h2>' : '<h2>USDA database (online)</h2>';
       if (P.busy) h += '<p class="empty"><span class="spin"></span>Searching...</p>';
       else if (P.err) h += `<p class="empty warn">${esc(P.err)}</p>`;
       else if (P.results && P.rq === P.q.trim()) {
-        h += P.results.length ? `<div class="card flush">${P.results.map((f, i) => { const sv = f.sv[0], n = scaleN(f.n, sv.m); return `<button class="li" data-act="pickOnline" data-i="${i}"><div class="grow"><div class="t1">${esc(f.name)}</div><div class="t2">${f.brand ? esc(f.brand) + ' · ' : ''}${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No results. Try fewer words, or create the food yourself.</p>';
+        h += P.results.length ? `<div class="card flush">${P.results.map((f, i) => { const sv = f.sv[0], n = scaleN(f.n, sv.m); return `<button class="li" data-act="pickOnline" data-i="${i}"><div class="grow"><div class="t1"><span class="nm">${esc(f.name)}</span></div><div class="t2">${f.brand ? esc(f.brand) + ' · ' : ''}${esc(sv.l)}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('')}</div>` : '<p class="empty">No results. Try fewer words, or create the food yourself.</p>';
       } else h += '<p class="empty">Keep typing to search...</p>';
       return h;
     }
@@ -874,8 +874,8 @@
     if (isB) h += '<p class="hint">Weigh the whole finished batch (minus the pot) if you want to log it by grams.</p>';
     h += `<h2>${perServ ? 'Ingredients' : 'Items'}</h2><div class="card flush">`;
     if (!ED.items.length) h += '<p class="empty">Nothing added yet.</p>';
-    else if (isB) h += ED.items.map((it, i) => { const r = resolve(it.k, it.id); return `<div class="bi"><div style="min-width:0"><div class="t1">${esc(r ? r.name : 'Missing item')}</div><div class="t2">× ${esc(itemLabel(it))} · <button class="x" data-act="edRemove" data-i="${i}">remove</button></div></div><input inputmode="decimal" data-f="bq" data-i="${i}" value="${esc(fq(it.q))}" aria-label="Amount"></div>`; }).join('');
-    else h += ED.items.map((it, i) => { const r = resolve(it.k, it.id), n = itemN(it); return `<button class="li" data-act="edItem" data-i="${i}"><div class="grow"><div class="t1">${esc(r ? r.name : 'Missing item')}${it.k !== 'food' ? `<span class="tag">${it.k === 'recipe' ? 'Recipe' : 'Batch'}</span>` : ''}</div><div class="t2">${esc(fq(it.q) + ' × ' + itemLabel(it))}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('');
+    else if (isB) h += ED.items.map((it, i) => { const r = resolve(it.k, it.id); return `<div class="bi"><div style="min-width:0"><div class="t1"><span class="nm">${esc(r ? r.name : 'Missing item')}</span></div><div class="t2">× ${esc(itemLabel(it))} · <button class="x" data-act="edRemove" data-i="${i}">remove</button></div></div><input inputmode="decimal" data-f="bq" data-i="${i}" value="${esc(fq(it.q))}" aria-label="Amount"></div>`; }).join('');
+    else h += ED.items.map((it, i) => { const r = resolve(it.k, it.id), n = itemN(it); return `<button class="li" data-act="edItem" data-i="${i}"><div class="grow"><div class="t1"><span class="nm">${esc(r ? r.name : 'Missing item')}</span>${it.k !== 'food' ? `<span class="tag">${it.k === 'recipe' ? 'Recipe' : 'Batch'}</span>` : ''}</div><div class="t2">${esc(fq(it.q) + ' × ' + itemLabel(it))}</div></div><div class="kc">${fint(n.kcal)}</div></button>`; }).join('');
     h += `</div><button class="btn full" data-act="edAdd" style="margin-bottom:12px">+ Add ${perServ ? 'ingredient' : 'food or recipe'}</button>`;
     h += `<div class="card" id="edPer">${edPerHtml(perServ, per)}</div>`;
     if (isB && !ED.id && S.recipes[ED.rid]) h += `<label class="chk"><input type="checkbox" data-f="edUpd"${ED.upd ? ' checked' : ''}> Also update the recipe with these amounts</label>`;
