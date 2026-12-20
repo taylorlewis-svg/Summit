@@ -4,14 +4,14 @@
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
   const VER = '0.5';
   const PATCH = [
-    ['0.5', 'Bolder themes: colored header, tinted summary and accents throughout. Favorite stars stay visible on long food names.'],
+    ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
     ['0.2.1', 'New Ridgeline logo and app icon.'],
     ['0.2', 'Cook this: log a recipe the way you actually made it, as a dated batch. Six themes (Pine is the new default). Protein, carbs and fat up top. Test key button and clearer search errors.'],
     ['0.1', 'First build: Today log by meal, food search (USDA), barcode scanning (USDA + Open Food Facts), custom foods, recipes, saved meals, month history and goals.']
   ];
-  const LATER = ['Body weight tracking'];
+  const LATER = ['Adaptive calorie goal that learns your real maintenance from your logs'];
 
   /* ---------- helpers ---------- */
   const $ = s => document.querySelector(s);
@@ -84,9 +84,10 @@
   const KEY = 'summit';
   const fresh = () => ({
     v: 1,
-    settings: { kcal: 2000, mode: 'pct', pct: { pro: 30, carb: 40, fat: 30 }, g: { pro: 150, carb: 200, fat: 67 }, fib: 28, key: '', theme: 'pine', prof: { units: 'us', sex: '', age: '', ft: '', inch: '', cm: '', wt: '', act: 1.375, goal: 'lose', rate: 1 } },
+    settings: { kcal: 2000, mode: 'pct', pct: { pro: 30, carb: 40, fat: 30 }, g: { pro: 150, carb: 200, fat: 67 }, fib: 28, key: '', theme: 'pine', prof: { units: 'us', sex: '', age: '', ft: '', inch: '', cm: '', wt: '', act: 1.375, goal: 'lose', rate: 1 },
+      wgoal: { target: '', auto: true } },
     batches: {},
-    foods: {}, recipes: {}, meals: {}, log: {}, favs: {}
+    foods: {}, recipes: {}, meals: {}, log: {}, favs: {}, weights: {}
   });
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('caliber')) || fresh(); } catch (e) { S = fresh(); }
@@ -94,7 +95,8 @@
     const f = fresh();
     S.settings = Object.assign(f.settings, S.settings || {});
     S.settings.prof = Object.assign(fresh().settings.prof, S.settings.prof || {});
-    for (const k of ['foods', 'recipes', 'meals', 'batches', 'log', 'favs']) S[k] = S[k] || {};
+    S.settings.wgoal = Object.assign(fresh().settings.wgoal, S.settings.wgoal || {});
+    for (const k of ['foods', 'recipes', 'meals', 'batches', 'log', 'favs', 'weights']) S[k] = S[k] || {};
   }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save. Phone storage may be full.'); } };
 
@@ -105,6 +107,7 @@
   let showNut = false;
   let recTab = 'recipes';
   let recQ = '';
+  let histTab = 'cal', wRange = 90;
 
   /* ---------- themes ---------- */
   // [id, name, swatch colors: bg, card, accent]
@@ -459,6 +462,11 @@
   }
 
   function vHistory() {
+    const seg = `<div class="seg">${[['cal', 'Calendar'], ['weight', 'Body weight']].map(([k, l]) => `<button class="${histTab === k ? 'on' : ''}" data-act="histTab" data-k="${k}">${l}</button>`).join('')}</div>`;
+    if (histTab === 'weight') return seg + vWeight();
+    return seg + vCal();
+  }
+  function vCal() {
     const [y, m] = calM.split('-').map(Number), first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate(), t = today(), g = goals();
     let h = `<div class="datebar"><button class="arrow" data-act="mon" data-n="-1" aria-label="Previous month">‹</button><div class="d"><b>${MON[m - 1]} ${y}</b><span>Tap a day to open it</span></div><button class="arrow" data-act="mon" data-n="1" aria-label="Next month">›</button></div>`;
     h += '<div class="card"><div class="cal">' + WD.map(w => `<div class="wd">${w[0]}</div>`).join('');
@@ -511,6 +519,7 @@
     let h = '<h2>Theme</h2><div class="card"><div class="themes">' + THEMES.map(([id, nm, a, b, c]) => `<button class="${(s.theme || 'pine') === id ? 'on' : ''}" data-act="theme" data-k="${id}"><span class="sw"><i style="background:${a}"></i><i style="background:${b}"></i><i style="background:${c}"></i></span>${nm}</button>`).join('') + '</div></div>';
     h += '<h2>Daily goals</h2><div class="card">';
     h += `<label class="f"><span>Calorie goal (kcal)</span><input inputmode="numeric" data-f="kcal" value="${s.kcal}"></label><button class="btn full" data-act="calc" style="margin:-2px 0 14px">Calculate my calorie goal</button>`;
+    if (S.settings.wgoal.auto && num(S.settings.wgoal.target) > 0 && Object.keys(S.weights).length) h += `<p class="hint" style="margin:-6px 0 14px">This goal is set automatically from your weight goal in History > Body weight, and updates with each weigh-in.</p>`;
     h += `<div class="seg"><button class="${s.mode === 'pct' ? 'on' : ''}" data-act="mode" data-k="pct">Macros by %</button><button class="${s.mode === 'g' ? 'on' : ''}" data-act="mode" data-k="g">Macros by grams</button></div>`;
     h += '<div class="grid3">' + MAC.map(([k, l]) => `<label class="f"><span>${l} ${s.mode === 'pct' ? '%' : 'g'}</span><input inputmode="decimal" data-f="${s.mode}.${k}" value="${s.mode === 'pct' ? s.pct[k] : s.g[k]}"></label>`).join('') + '</div>';
     if (s.mode === 'pct') h += `<p class="hint ${tot !== 100 ? 'warn' : ''}" id="pctHint">${tot !== 100 ? `Adds up to ${tot}%. Aim for 100%.` : `That's ${r0(g.pro)} g protein, ${r0(g.carb)} g carbs and ${r0(g.fat)} g fat.`}</p>`;
@@ -521,6 +530,103 @@
     h += `<h2>Your data</h2><div class="card"><p class="sm mute">Saved on this phone only: ${nDays} logged day${nDays === 1 ? '' : 's'}, ${Object.keys(S.foods).length} foods, ${Object.keys(S.recipes).length} recipes, ${Object.keys(S.meals).length} meals.</p><div class="grid2"><button class="btn" data-act="backup">Save backup</button><button class="btn" data-act="restore">Restore backup</button></div></div>`;
     h += `<h2>About</h2><div class="card"><p><b>Summit v${VER}</b></p>${PATCH.slice().reverse().map(([v, t]) => `<p class="sm"><b>${v}</b> <span class="mute">${esc(t)}</span></p>`).join('')}<p class="sm mute" style="margin:8px 0 0">Coming later: ${LATER.join(', ').toLowerCase()}.</p></div>`;
     return h;
+  }
+
+  /* ---------- body weight ---------- */
+  // weigh-ins are stored in kg by date; shown in the calculator's units
+  const KG = 0.45359237;
+  const wU = () => (S.settings.prof.units === 'us' ? 'lb' : 'kg');
+  const toU = kg => (S.settings.prof.units === 'us' ? kg / KG : kg);
+  const fromU = v => (S.settings.prof.units === 'us' ? v * KG : v);
+  const fw = kg => r1(toU(kg));
+  // trend: exponential moving average (10% per day) that smooths out water-weight swings
+  function weightSeries() {
+    const ds = Object.keys(S.weights).sort();
+    if (!ds.length) return [];
+    const out = [];
+    let tr = S.weights[ds[0]], prev = ds[0];
+    for (const d of ds) {
+      const gap = Math.max(1, Math.round((pd(d) - pd(prev)) / 864e5));
+      const a = 1 - Math.pow(0.9, gap);
+      tr = d === ds[0] ? S.weights[d] : tr + a * (S.weights[d] - tr);
+      out.push({ d, w: S.weights[d], t: tr });
+      prev = d;
+    }
+    return out;
+  }
+  const trendKg = () => { const s = weightSeries(); return s.length ? s[s.length - 1].t : null; };
+  // when auto is on: feed the latest trend weight and direction into the calculator and set the goal
+  function autoGoal(quiet) {
+    const wg = S.settings.wgoal, p = S.settings.prof, tk = trendKg(), target = num(wg.target);
+    if (!wg.auto || !tk || !(target > 0)) return false;
+    const diff = toU(tk) - target, close = S.settings.prof.units === 'us' ? 1 : 0.5;
+    p.wt = r1(toU(tk));
+    p.goal = Math.abs(diff) <= close ? 'maintain' : diff > 0 ? 'lose' : 'gain';
+    const r = calcResult();
+    if (!r) return false;
+    const old = S.settings.kcal;
+    S.settings.kcal = r.goal;
+    save();
+    if (!quiet && old !== r.goal) toast('Calorie goal updated to ' + fint(r.goal) + ' kcal');
+    return true;
+  }
+  const profReady = () => { const p = S.settings.prof; return !!(p.sex && num(p.age) && (p.units === 'us' ? num(p.ft) : num(p.cm))); };
+
+  function vWeight() {
+    const ser = weightSeries(), wg = S.settings.wgoal, u = wU(), last = ser[ser.length - 1], target = num(wg.target);
+    let h = '';
+    if (!ser.length) h += `<div class="card"><h3>Track your body weight</h3><p class="sm mute" style="margin:6px 0 12px">Log a weigh-in whenever you step on the scale. Summit smooths out day-to-day water swings into a trend line, and can keep your calorie goal matched to it.</p><button class="btn pri full" data-act="logW">+ Log weight</button></div>`;
+    else {
+      const wk = ser.filter(x => x.d >= addD(today(), -7)), wkAgo = ser.filter(x => x.d <= addD(today(), -7)).pop();
+      const ch = wkAgo ? toU(last.t - wkAgo.t) : null;
+      h += `<div class="card sum"><div class="top"><div><div class="big num">${fw(last.t)}<span style="font-size:18px;font-weight:600"> ${u}</span></div><div class="sm mute">trend weight</div></div><div class="sm mute" style="text-align:right">Last weigh-in ${fw(last.w)} ${u}<br>${fdate(last.d)}</div></div>`;
+      const left = target > 0 ? toU(last.t) - target : null;
+      h += `<div class="stats3" style="margin:6px 0 12px"><div><b>${ch == null ? '–' : (ch > 0 ? '+' : '') + r1(ch)}</b><span>${u} this week</span></div><div><b>${target > 0 ? r1(target) : '–'}</b><span>goal ${u}</span></div><div><b>${left == null ? '–' : r1(Math.abs(left))}</b><span>${u} to go</span></div></div>`;
+      if (left != null && Math.abs(left) > (u === 'lb' ? 1 : 0.5) && num(S.settings.prof.rate) > 0) {
+        const weeks = Math.abs(left) / num(S.settings.prof.rate), eta = addD(today(), Math.round(weeks * 7));
+        h += `<p class="sm mute" style="margin:-4px 0 10px">At ${S.settings.prof.rate} ${u} a week you'd reach ${r1(target)} ${u} around ${fdate(eta).split(', ')[1]}${eta.slice(0, 4) !== today().slice(0, 4) ? ', ' + eta.slice(0, 4) : ''}.</p>`;
+      } else if (left != null) h += `<p class="sm" style="margin:-4px 0 10px;color:var(--blue);font-weight:600">You're at your goal. Summit has switched you to maintenance.</p>`;
+      h += `<button class="btn pri full" data-act="logW">+ Log weight</button></div>`;
+      h += `<div class="card"><div class="between" style="margin-bottom:6px"><b>Trend</b><div class="seg" style="margin:0;width:170px">${[[30, '1M'], [90, '3M'], [0, 'All']].map(([v, l]) => `<button class="${wRange === v ? 'on' : ''}" data-act="wRange" data-k="${v}">${l}</button>`).join('')}</div></div>${weightChart(ser, target)}</div>`;
+    }
+    // goal card
+    h += `<h2>Weight goal</h2><div class="card"><div class="fgrid"><label class="f"><span>Goal weight (${u})</span><input inputmode="decimal" data-wg="target" value="${esc(wg.target)}" placeholder="e.g. ${u === 'lb' ? 170 : 77}"></label><label class="f"><span>How fast</span><select data-wg="rate">${RATES[S.settings.prof.units].map(v => `<option value="${v}"${num(S.settings.prof.rate) === v ? ' selected' : ''}>${v} ${u} / week</option>`).join('')}</select></label></div>`;
+    h += `<label class="chk" style="margin-bottom:6px"><input type="checkbox" data-wg="auto"${wg.auto ? ' checked' : ''}> Update my calorie goal automatically as my weight changes</label>`;
+    if (wg.auto && !profReady()) h += `<p class="sm warn" style="margin:0 0 8px">To do that, Summit needs your sex, age, height and activity level.</p><button class="btn full" data-act="calc">Fill in my details</button>`;
+    else if (wg.auto && target > 0 && ser.length) h += `<p class="sm mute" style="margin:0">Your calorie goal is <b>${fint(S.settings.kcal)} kcal</b>, worked out from your trend weight. It updates each time you log a weight. Macros in Setup follow it.</p>`;
+    else if (wg.auto) h += `<p class="sm mute" style="margin:0">Set a goal weight and log a weigh-in to start.</p>`;
+    h += '</div>';
+    if (ser.length) h += `<h2>Weigh-ins</h2><div class="card flush">${ser.slice().reverse().slice(0, 60).map(x => `<button class="li" data-act="editW" data-d="${x.d}"><div class="grow"><div class="t1"><span class="nm">${fdate(x.d)}</span></div><div class="t2">trend ${fw(x.t)} ${u}</div></div><div class="kc">${fw(x.w)} <small>${u}</small></div></button>`).join('')}</div>`;
+    return h;
+  }
+  function weightChart(ser, target) {
+    const from = wRange ? addD(today(), -wRange) : ser[0].d, pts = ser.filter(x => x.d >= from);
+    if (!pts.length) return '<p class="empty">No weigh-ins in this range.</p>';
+    const W = 320, H = 150, L = 34, Rp = 8, T = 10, B = 22;
+    const t0 = pd(pts[0].d < from ? pts[0].d : from).getTime(), t1 = Math.max(pd(today()).getTime(), t0 + 864e5);
+    const vals = pts.flatMap(x => [toU(x.w), toU(x.t)]).concat(target > 0 ? [target] : []);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    const padv = Math.max(1, (hi - lo) * 0.15); lo -= padv; hi += padv;
+    const X = d => L + ((pd(d).getTime() - t0) / (t1 - t0)) * (W - L - Rp), Y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    let g = '';
+    for (let i = 0; i <= 3; i++) { const v = lo + ((hi - lo) * i) / 3; g += `<line x1="${L}" x2="${W - Rp}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="var(--mute)">${r0(v)}</text>`; }
+    if (target > 0 && target > lo && target < hi) g += `<line x1="${L}" x2="${W - Rp}" y1="${Y(target)}" y2="${Y(target)}" stroke="var(--blue)" stroke-dasharray="4 4" opacity=".7"/><text x="${W - Rp}" y="${Y(target) - 4}" text-anchor="end" font-size="10" fill="var(--blue)">goal</text>`;
+    g += pts.map(x => `<circle cx="${X(x.d).toFixed(1)}" cy="${Y(toU(x.w)).toFixed(1)}" r="2.6" fill="var(--mute)" opacity=".55"/>`).join('');
+    g += `<polyline fill="none" stroke="var(--blue)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(x => X(x.d).toFixed(1) + ',' + Y(toU(x.t)).toFixed(1)).join(' ')}"/>`;
+    const fd = d => { const x = pd(d); return MON[x.getMonth()].slice(0, 3) + ' ' + x.getDate(); };
+    g += `<text x="${L}" y="${H - 6}" font-size="10" fill="var(--mute)">${fd(ds(new Date(t0)))}</text><text x="${W - Rp}" y="${H - 6}" text-anchor="end" font-size="10" fill="var(--mute)">${fd(today())}</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Weight trend chart">${g}</svg><p class="hint" style="margin:6px 0 0">Dots are weigh-ins, the line is your trend.</p>`;
+  }
+  function weightSheet(d) {
+    const has = d && S.weights[d] != null;
+    const dd = d || today();
+    let h = shd(has ? 'Edit weigh-in' : 'Log weight');
+    h += `<div class="fgrid"><label class="f"><span>Weight (${wU()})</span><input inputmode="decimal" id="wv" value="${has ? fw(S.weights[d]) : ''}"></label><label class="f"><span>Date</span><input type="date" id="wd" value="${dd}" max="${today()}"${has ? ' disabled' : ''}></label></div>`;
+    h += `<button class="btn pri full" data-act="saveW" data-d="${has ? d : ''}">Save</button>`;
+    if (has) h += `<button class="btn danger full" data-act="delW" data-d="${d}" style="margin-top:8px">Delete weigh-in</button>`;
+    h += '<p class="hint" style="margin-top:10px">For the steadiest trend, weigh in first thing in the morning, after the bathroom and before eating.</p>';
+    sheet(h);
+    setTimeout(() => $('#wv')?.focus(), 80);
   }
 
   /* ---------- calorie goal calculator (Mifflin-St Jeor) ---------- */
@@ -1085,13 +1191,28 @@
       toast('Deleted ' + nm + '. Past log entries are kept.', u);
     },
     // history
+    histTab: b => { histTab = b.dataset.k; render(); },
+    wRange: b => { wRange = +b.dataset.k; render(); },
+    logW: () => weightSheet(),
+    editW: b => weightSheet(b.dataset.d),
+    saveW: b => {
+      const v = num($('#wv').value), d = b.dataset.d || $('#wd').value || today();
+      if (!(v > 0)) return toast('Enter your weight.');
+      if (S.settings.prof.units === 'us' ? v < 50 || v > 900 : v < 25 || v > 400) return toast('That weight looks off. Check the number and units.');
+      S.weights[d] = fromU(v);
+      save(); closeSheet();
+      const changed = autoGoal(true);
+      render();
+      toast('Saved ' + r1(v) + ' ' + wU() + (changed ? '. Calorie goal is now ' + fint(S.settings.kcal) + ' kcal' : ''));
+    },
+    delW: b => { const u = snap(); delete S.weights[b.dataset.d]; save(); closeSheet(); autoGoal(true); render(); toast('Weigh-in deleted', u); },
     mon: b => { const [y, m] = calM.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.n, 1); calM = d.getFullYear() + '-' + pad(d.getMonth() + 1); render(); },
     openDay: b => { D = b.dataset.d; tab = 'today'; history.replaceState(null, '', '#today'); render(); window.scrollTo(0, 0); },
     // setup
     mode: b => { S.settings.mode = b.dataset.k; save(); render(); },
     theme: b => { S.settings.theme = b.dataset.k; save(); applyTheme(); render(); },
     testKey: () => testKey(),
-    calc: () => { sheet(vCalc(), true); sheetOnClose = () => render(); },
+    calc: () => { sheet(vCalc(), true); sheetOnClose = () => { autoGoal(); render(); }; },
     cUnits: b => {
       const p = S.settings.prof, to = b.dataset.k;
       if (p.units === to) return;
@@ -1101,6 +1222,7 @@
     },
     cGoal: b => { S.settings.prof.goal = b.dataset.k; save(); sheet(vCalc(), true); },
     calcUse: b => { S.settings.kcal = +b.dataset.v; save(); closeSheet(); toast('Calorie goal set to ' + fint(S.settings.kcal) + ' kcal. Set your macros below.'); },
+    calcDone: () => { closeSheet(); },
     backup: () => {
       const blob = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -1124,8 +1246,10 @@
     f(b, ev);
   });
 
+  let wgT;
   document.addEventListener('input', ev => {
     const el = ev.target, k = el.dataset.f;
+    if (el.dataset.wg === 'target') { S.settings.wgoal.target = el.value.trim(); save(); clearTimeout(wgT); wgT = setTimeout(() => { if (autoGoal()) render(); }, 900); return; }
     if (el.dataset.cf && el.tagName !== 'SELECT') { S.settings.prof[el.dataset.cf] = el.value.trim(); save(); const r = $('#calcRes'); if (r) r.innerHTML = calcResHtml(); return; }
     if (!k) return;
     const s = S.settings;
@@ -1158,6 +1282,9 @@
   });
   document.addEventListener('change', ev => {
     const el = ev.target;
+    if (el.dataset.wg === 'rate') { S.settings.prof.rate = num(el.value); save(); autoGoal(); render(); return; }
+    if (el.dataset.wg === 'auto') { S.settings.wgoal.auto = el.checked; save(); autoGoal(); render(); return; }
+    if (el.dataset.wg === 'target') { clearTimeout(wgT); autoGoal(); render(); return; }
     if (el.dataset.cf && el.tagName === 'SELECT') { S.settings.prof[el.dataset.cf] = el.value; save(); const r = $('#calcRes'); if (r) r.innerHTML = calcResHtml(); }
     if (el.dataset.f === 'is') { P.sel.s = +el.value; refreshItem(); }
     if (el.dataset.f === 'edUpd' && ED) ED.upd = el.checked;
