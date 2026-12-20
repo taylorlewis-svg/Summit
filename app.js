@@ -2,8 +2,9 @@
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
-  const VER = '0.5';
+  const VER = '0.5.1';
   const PATCH = [
+    ['0.5.1', 'Fixed brand search failing with USDA error 400.'],
     ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
@@ -331,7 +332,14 @@
   async function searchUSDA(q) {
     const u = 'https://api.nal.usda.gov/fdc/v1/foods/search?api_key=' + encodeURIComponent(usdaKey()) + '&pageSize=30&query=' + encodeURIComponent(q) +
       '&dataType=' + encodeURIComponent(DB ? 'Branded' : 'Foundation,SR Legacy,Survey (FNDDS),Branded');
-    const d = await getJSON(u);
+    let d;
+    try { d = await getJSON(u); }
+    catch (e) {
+      // USDA sometimes answers a filtered search with 400 "Invalid request"; retry once without the filter
+      if (e.message !== 'http') throw e;
+      d = await getJSON(u.replace(/&dataType=[^&]*/, ''));
+      if (DB) d.foods = (d.foods || []).filter(f => f.dataType === 'Branded');
+    }
     return (d.foods || []).map(fromUSDA).filter(f => f.n.kcal || f.n.pro || f.n.carb || f.n.fat);
   }
   const codeForms = c => { c = c.replace(/\D/g, ''); const s = c.replace(/^0+/, ''); return [...new Set([c, s, s.padStart(12, '0'), s.padStart(13, '0'), s.padStart(14, '0')])].filter(Boolean); };
