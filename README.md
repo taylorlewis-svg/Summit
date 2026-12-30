@@ -25,7 +25,8 @@ Signing in (Setup > Account) syncs logs, foods, recipes, meals, weigh-ins and se
 
 1. Create a project at supabase.com.
 2. SQL Editor: run `supabase/setup.sql`.
-3. Authentication > URL Configuration: set Site URL to `https://taylorlewis-svg.github.io/Summit/`.
+3. Authentication > Sign In / Providers > Email: turn off **Confirm email**. Supabase's built-in mailer only delivers to members of your Supabase organization, so other people would never get a confirmation link. (To send password-reset emails to anyone, add a free custom SMTP provider such as Brevo or Resend under Authentication > Emails > SMTP Settings.)
+   Also set Site URL (Authentication > URL Configuration) to `https://taylorlewis-svg.github.io/Summit/`.
 4. Put the project URL and publishable key into `SB_URL` / `SB_KEY` at the top of the sync section in `app.js`. The publishable key is meant to be public; never use the secret key here.
 
 Sync merges per item: each food, recipe, meal, batch, logged day and weigh-in (plus settings) keeps whichever device's edit is newest.

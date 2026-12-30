@@ -1439,7 +1439,7 @@
       const v = auVals();
       if (!v.email) return auMsg('Enter your email above, then tap Forgot password.');
       try { await authCall('recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { email: v.email }); auMsg('If that email has an account, a reset link is on its way.', true); }
-      catch (e) { auMsg(netMsg(e)); }
+      catch (e) { auMsg(/not authorized|sending|smtp/i.test(e.message) ? "Password reset emails aren't set up yet. Ask the person who runs this Summit to reset it for you." : netMsg(e)); }
     },
     setPw: async b => {
       const pw = ($('#npw') || {}).value || '', m = $('#npMsg');
