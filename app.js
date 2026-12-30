@@ -106,7 +106,7 @@
   /* ---------- accounts & sync (Supabase) ---------- */
   // Each person signs in with email + password. Their data is one row in summit_data, readable only by them (row level security).
   // Sync merges per item (each food, recipe, meal, batch, logged day, weigh-in, plus settings): the newest edit of each item wins.
-  const SB_URL = '', SB_KEY = ''; // project URL + publishable key (safe to be public; access is controlled by row level security)
+  const SB_URL = 'https://jpvhvlgkubwjhfcqupdh.supabase.co', SB_KEY = 'sb_publishable_1PDSvEnuTuaPfrqAYWcDnQ_l9WyyiCY'; // project URL + publishable key (safe to be public; access is controlled by row level security)
   const AK = 'summit_auth', MK = 'summit_sync', COLS = ['foods', 'recipes', 'meals', 'batches', 'log', 'favs', 'weights'];
   const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
   const jset = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
