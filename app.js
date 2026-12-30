@@ -2,8 +2,9 @@
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
-  const VER = '0.5';
+  const VER = '0.6';
   const PATCH = [
+    ['0.6', 'Darker Pine green. Macro bars are the same in every theme: green protein, blue carbs, purple fat.'],
     ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names. Brand search falls back to Open Food Facts when USDA is down.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
@@ -111,7 +112,7 @@
   /* ---------- themes ---------- */
   // [id, name, swatch colors: bg, card, accent]
   const THEMES = [
-    ['pine', 'Pine', '#f3f6f2', '#2f7a52', '#14231b'],
+    ['pine', 'Pine', '#eef3ef', '#1f5c3b', '#0f1d15'],
     ['glacier', 'Glacier', '#f4f6fb', '#2563eb', '#0f1a2e'],
     ['alpenglow', 'Alpenglow', '#fbf4f7', '#c2416b', '#2a1a21'],
     ['canyon', 'Canyon', '#f6f1e8', '#b4562a', '#2b2118'],
@@ -121,7 +122,7 @@
   function applyTheme() {
     const t = THEMES.find(x => x[0] === S.settings.theme) || THEMES[0];
     if (t[0] === 'pine') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t[0];
-    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--hb').trim() || '#2e6a47';
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--hb').trim() || '#183f2a';
   }
 
   /* ---------- goals ---------- */
