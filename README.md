@@ -18,3 +18,14 @@ Version 0.5. All data is stored on the device (localStorage); use Setup > Save b
 - `app.css`: styles (white and blue).
 - `sw.js`: offline support (network first, cache fallback; food API calls are not cached).
 - `vendor/zxing.min.js`: barcode decoding ([@zxing/library](https://github.com/zxing-js/library) 0.23, Apache-2.0; see `vendor/zxing-LICENSE.txt`). Loaded only when the scanner opens.
+
+## Accounts and sync (optional)
+
+Signing in (Setup > Account) syncs logs, foods, recipes, meals, weigh-ins and settings across devices through a free Supabase project. Each account can only read its own row (row level security).
+
+1. Create a project at supabase.com.
+2. SQL Editor: run `supabase/setup.sql`.
+3. Authentication > URL Configuration: set Site URL to `https://taylorlewis-svg.github.io/Summit/`.
+4. Put the project URL and publishable key into `SB_URL` / `SB_KEY` at the top of the sync section in `app.js`. The publishable key is meant to be public; never use the secret key here.
+
+Sync merges per item: each food, recipe, meal, batch, logged day and weigh-in (plus settings) keeps whichever device's edit is newest.

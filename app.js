@@ -1,10 +1,11 @@
 {
   /* Summit (formerly Caliber): personal calorie and nutrient tracker.
      Data lives on this device (localStorage key 'summit', read from 'caliber' if missing); Setup > Backup saves a copy.
+     Optional sign-in syncs it through Supabase (see README).
      For each version: bump VER, add a PATCH entry and bump the cache name in sw.js. */
   const VER = '0.6';
   const PATCH = [
-    ['0.6', 'Darker Pine green. Macro bars are the same in every theme: green protein, blue carbs, purple fat.'],
+    ['0.6', 'Accounts: sign in to use Summit on your phone and computer with the same logs and recipes. Darker Pine green. Macro bars are the same in every theme: green protein, blue carbs, purple fat.'],
     ['0.5', 'Body weight: log weigh-ins, see your trend, set a goal weight, and let your calorie goal update itself as your weight changes. Bolder themes. Favorite stars stay visible on long food names. Brand search falls back to Open Food Facts when USDA is down.'],
     ['0.4', 'Favorites: star any food, recipe or meal and find it under Favorites when logging. Calorie goal calculator in Setup. Add-food screen sits a little lower.'],
     ['0.3', 'Caliber is now Summit, with a new trail arch logo.'],
@@ -91,14 +92,180 @@
   });
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('caliber')) || fresh(); } catch (e) { S = fresh(); }
-  {
+  function norm(st) {
     const f = fresh();
-    S.settings = Object.assign(f.settings, S.settings || {});
-    S.settings.prof = Object.assign(fresh().settings.prof, S.settings.prof || {});
-    S.settings.wgoal = Object.assign(fresh().settings.wgoal, S.settings.wgoal || {});
-    for (const k of ['foods', 'recipes', 'meals', 'batches', 'log', 'favs', 'weights']) S[k] = S[k] || {};
+    st.settings = Object.assign(f.settings, st.settings || {});
+    st.settings.prof = Object.assign(fresh().settings.prof, st.settings.prof || {});
+    st.settings.wgoal = Object.assign(fresh().settings.wgoal, st.settings.wgoal || {});
+    for (const k of ['foods', 'recipes', 'meals', 'batches', 'log', 'favs', 'weights']) st[k] = st[k] || {};
+    return st;
   }
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save. Phone storage may be full.'); } };
+  norm(S);
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Could not save. Phone storage may be full.'); } scheduleSync(); };
+
+  /* ---------- accounts & sync (Supabase) ---------- */
+  // Each person signs in with email + password. Their data is one row in summit_data, readable only by them (row level security).
+  // Sync merges per item (each food, recipe, meal, batch, logged day, weigh-in, plus settings): the newest edit of each item wins.
+  const SB_URL = '', SB_KEY = ''; // project URL + publishable key (safe to be public; access is controlled by row level security)
+  const AK = 'summit_auth', MK = 'summit_sync', COLS = ['foods', 'recipes', 'meals', 'batches', 'log', 'favs', 'weights'];
+  const jget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const jset = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  let AU = jget(AK), M = jget(MK), SY = { st: '', at: 0, err: '' }, syncP = null, syncAgain = false, syncT = null;
+  const hsh = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0; return h; };
+  function units(st) {
+    const o = { settings: st.settings };
+    for (const c of COLS) for (const id in st[c]) o[c + ':' + id] = st[c][id];
+    return o;
+  }
+  // record which items changed since the last look (first look: everything counts as old, so the account's copy wins ties)
+  function stamp() {
+    const u = units(S), now = Date.now(), first = !M;
+    if (first) M = { mt: {}, h: {} };
+    let ch = false;
+    for (const k in u) { const h = hsh(JSON.stringify(u[k])); if (M.h[k] !== h) { M.h[k] = h; M.mt[k] = first ? 0 : now; ch = true; } }
+    for (const k in M.h) if (!(k in u)) { delete M.h[k]; M.mt[k] = now; ch = true; }
+    if (ch || first) jset(MK, M);
+  }
+  function mergeIn(R) {
+    stamp();
+    const lu = units(S), ru = (R && R.u) || {}, rmt = (R && R.mt) || {}, out = {}, mt = {};
+    let push = false, changed = false;
+    const keys = new Set([...Object.keys(lu), ...Object.keys(ru), ...Object.keys(M.mt), ...Object.keys(rmt)]);
+    for (const k of keys) {
+      const lt = k in M.mt ? M.mt[k] : -1, rt = k in rmt ? rmt[k] : -1;
+      const useR = rt > lt || (rt === lt && k in ru);
+      const lj = k in lu ? JSON.stringify(lu[k]) : null, rj = k in ru ? JSON.stringify(ru[k]) : null;
+      mt[k] = useR ? rt : lt;
+      if (useR) { if (rj !== null) out[k] = ru[k]; if (lj !== rj) changed = true; }
+      else { if (lj !== null) out[k] = lu[k]; if (lj !== rj || lt !== rt) push = true; }
+    }
+    if (changed) {
+      const n = fresh();
+      n.settings = out.settings || S.settings;
+      for (const k in out) if (k !== 'settings') { const i = k.indexOf(':'), c = k.slice(0, i); if (n[c]) n[c][k.slice(i + 1)] = out[k]; }
+      S = norm(n);
+      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    }
+    M.mt = mt; M.h = {};
+    const u2 = units(S);
+    for (const k in u2) M.h[k] = hsh(JSON.stringify(u2[k]));
+    jset(MK, M);
+    return { push, changed };
+  }
+  async function authCall(path, body, tok) {
+    const r = await fetch(SB_URL + '/auth/v1/' + path, { method: tok && !body ? 'GET' : (path === 'user' ? 'PUT' : 'POST'), headers: Object.assign({ apikey: SB_KEY, 'Content-Type': 'application/json' }, tok ? { Authorization: 'Bearer ' + tok } : {}), body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.msg || j.error_description || j.message || ('Error ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  function jwtUser(t) { try { const p = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return { id: p.sub, email: p.email || '' }; } catch (e) { return null; } }
+  function setAuth(j) {
+    const user = j.user ? { id: j.user.id, email: j.user.email } : jwtUser(j.access_token);
+    AU = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: +j.expires_at || Math.floor(Date.now() / 1000) + (+j.expires_in || 3600), user };
+    jset(AK, AU);
+  }
+  async function token() {
+    if (AU.expires_at * 1000 - 60000 > Date.now()) return AU.access_token;
+    try { setAuth(await authCall('token?grant_type=refresh_token', { refresh_token: AU.refresh_token })); }
+    catch (e) { if (e.status >= 400 && e.status < 500) { AU = null; jset(AK, null); throw new Error('Signed out. Sign in again to keep syncing.'); } throw e; }
+    return AU.access_token;
+  }
+  async function rest(path, opt, tok) {
+    const r = await fetch(SB_URL + '/rest/v1/' + path, Object.assign({}, opt, { headers: Object.assign({ apikey: SB_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, (opt && opt.headers) || {}) }));
+    const j = await r.json().catch(() => null);
+    if (!r.ok) { const e = new Error((j && (j.message || j.hint)) || ('Error ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  const syncOn = () => !!(SB_URL && AU);
+  function scheduleSync(ms) { if (!syncOn()) return; clearTimeout(syncT); syncT = setTimeout(sync, ms == null ? 1500 : ms); }
+  function sync() {
+    if (!syncOn()) return Promise.resolve(false);
+    if (syncP) { syncAgain = true; return syncP; }
+    clearTimeout(syncT);
+    SY.st = 'busy'; showSync();
+    syncP = (async () => {
+      let ok = false;
+      try {
+        for (let tries = 0; tries < 4 && !ok; tries++) {
+          stamp();
+          const tok = await token();
+          const rows = await rest('summit_data?select=data,updated_at', { method: 'GET' }, tok);
+          const row = rows && rows[0];
+          const { push, changed } = mergeIn(row ? row.data : null);
+          if (changed) refreshView();
+          if (!push && row) { ok = true; break; }
+          const body = { data: { u: units(S), mt: M.mt }, updated_at: new Date().toISOString() };
+          if (row) {
+            // only overwrite the copy we just read; if another device saved in between, read again and merge
+            const res = await rest('summit_data?user_id=eq.' + AU.user.id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) }, tok);
+            ok = !!(res && res.length);
+          } else {
+            try { await rest('summit_data', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(Object.assign({ user_id: AU.user.id }, body)) }, tok); ok = true; }
+            catch (e) { if (e.status !== 409) throw e; }
+          }
+        }
+        SY = ok ? { st: 'ok', at: Date.now(), err: '' } : { st: 'err', at: SY.at, err: 'Another device kept saving at the same time. Will try again.' };
+      } catch (e) {
+        SY = { st: 'err', at: SY.at, err: navigator.onLine === false ? 'Offline. Changes will sync when you are back online.' : e.message };
+      }
+      syncP = null; showSync();
+      if (syncAgain) { syncAgain = false; scheduleSync(300); }
+      return ok;
+    })();
+    return syncP;
+  }
+  function refreshView() {
+    applyTheme();
+    const a = document.activeElement;
+    if ($('#sheetWrap').classList.contains('on') || (a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) { needRender = true; return; }
+    render();
+  }
+  let needRender = false;
+  function ago(t) { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' hr ago' : new Date(t).toLocaleDateString(); }
+  function syncLine() {
+    if (SY.st === 'busy') return '<span class="spin"></span>Syncing…';
+    if (SY.st === 'err') return `<span style="color:var(--over)">${esc(SY.err)}</span>`;
+    if (SY.st === 'ok') return 'Synced ' + ago(SY.at) + '.';
+    return 'Ready to sync.';
+  }
+  function showSync() { const el = $('#syncSt'); if (el) el.innerHTML = syncLine(); if (!AU && tab === 'setup' && el) render(); }
+  function vAccount() {
+    if (!SB_URL) return `<h2>Account</h2><div class="card"><p class="sm mute">Syncing between devices isn't switched on yet.</p></div>`;
+    if (AU) return `<h2>Account</h2><div class="card"><p class="sm">Signed in as <b>${esc((AU.user && AU.user.email) || '')}</b></p><p class="sm mute" id="syncSt">${syncLine()}</p><p class="hint">Your logs, foods, recipes, meals, weigh-ins and settings sync to every device you sign in on. Only you can see them.</p><div class="grid2"><button class="btn" data-act="syncNow">Sync now</button><button class="btn" data-act="signOut">Sign out</button></div></div>`;
+    return `<h2>Account</h2><div class="card"><p class="hint" style="margin-top:0">Sign in to use Summit on your phone and computer with the same logs and recipes. Each account only sees its own data.</p>
+      <label class="f"><span>Email</span><input id="auEmail" type="email" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+      <label class="f"><span>Password</span><input id="auPw" type="password" autocomplete="current-password" placeholder="At least 6 characters"></label>
+      <p class="keyres" id="auMsg"></p>
+      <div class="grid2"><button class="btn pri" data-act="signIn">Sign in</button><button class="btn" data-act="signUp">Create account</button></div>
+      <button class="linkbtn" data-act="forgotPw">Forgot password?</button></div>`;
+  }
+  function vNewPw() {
+    return shd('Choose a new password') + `<label class="f"><span>New password</span><input id="npw" type="password" autocomplete="new-password"></label><p class="keyres" id="npMsg"></p><button class="btn pri full" data-act="setPw">Save password</button>`;
+  }
+  const netMsg = e => (navigator.onLine === false ? "You're offline. Try again when you're connected." : e.message === 'Failed to fetch' || e.name === 'TypeError' ? 'Could not reach the sync server. Try again in a moment.' : e.message);
+  const auMsg = (t, ok) => { const el = $('#auMsg'); if (el) { el.textContent = t; el.className = 'keyres' + (ok ? ' ok' : ' bad'); } };
+  const auVals = () => ({ email: ($('#auEmail') || {}).value.trim(), password: ($('#auPw') || {}).value });
+  async function afterSignIn() {
+    M = null; jset(MK, null); // first look: keep anything on this device that the account doesn't have yet
+    render();
+    await sync();
+    toast(SY.st === 'ok' ? 'Signed in. Your data is synced.' : 'Signed in. ' + SY.err);
+  }
+  // links from Supabase emails (confirm account, reset password) come back with the session in the URL hash
+  let pwReset = false;
+  {
+    const h = location.hash || '';
+    if (/access_token=/.test(h)) {
+      const q = new URLSearchParams(h.slice(1));
+      if (q.get('access_token')) { setAuth({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_at: q.get('expires_at'), expires_in: q.get('expires_in') }); pwReset = q.get('type') === 'recovery'; }
+      history.replaceState(null, '', location.pathname + '#setup');
+    } else if (/error_description=/.test(h)) {
+      const q = new URLSearchParams(h.slice(1));
+      setTimeout(() => toast(q.get('error_description').replace(/\+/g, ' ')), 500);
+      history.replaceState(null, '', location.pathname + '#setup');
+    }
+  }
+
 
   let tab = (location.hash || '').slice(1) || 'today';
   if (!['today', 'history', 'recipes', 'setup'].includes(tab)) tab = 'today';
@@ -417,6 +584,7 @@
     stopScan();
     P = null; ED = null;
     if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+    if (needRender) { needRender = false; render(); }
   }
   const shd = (t, back, extra = '') => `<div class="shd">${back ? `<button class="bk" data-act="${back}" aria-label="Back">‹</button>` : ''}<h3>${t}</h3>${extra}<button class="xbtn" data-act="close" aria-label="Close">×</button></div>`;
   const ICON = {
@@ -539,7 +707,8 @@
     h += `<label class="f"><span>Fiber goal (g)</span><input inputmode="decimal" data-f="fib" value="${s.fib}"></label></div>`;
     h += `<h2>Food database</h2><div class="card"><label class="f"><span>USDA API key</span><input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Using the shared demo key" data-f="key" value="${esc(s.key)}"></label><div class="row" style="margin:-2px 0 10px"><button class="btn sm" data-act="testKey">Test key</button></div><p class="keyres" id="keyRes"></p><p class="hint">Search and barcode lookups use the free USDA FoodData Central database, with Open Food Facts as a backup for barcodes. The shared demo key only allows a few searches an hour. Get your own free key at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov</a> and paste it here.</p></div>`;
     const nDays = Object.keys(S.log).filter(dayHas).length;
-    h += `<h2>Your data</h2><div class="card"><p class="sm mute">Saved on this phone only: ${nDays} logged day${nDays === 1 ? '' : 's'}, ${Object.keys(S.foods).length} foods, ${Object.keys(S.recipes).length} recipes, ${Object.keys(S.meals).length} meals.</p><div class="grid2"><button class="btn" data-act="backup">Save backup</button><button class="btn" data-act="restore">Restore backup</button></div></div>`;
+    h += vAccount();
+    h += `<h2>Your data</h2><div class="card"><p class="sm mute">${syncOn() ? 'On this device and in your account' : 'Saved on this device only'}: ${nDays} logged day${nDays === 1 ? '' : 's'}, ${Object.keys(S.foods).length} foods, ${Object.keys(S.recipes).length} recipes, ${Object.keys(S.meals).length} meals.</p><div class="grid2"><button class="btn" data-act="backup">Save backup</button><button class="btn" data-act="restore">Restore backup</button></div></div>`;
     h += `<h2>About</h2><div class="card"><p><b>Summit v${VER}</b></p>${PATCH.slice().reverse().map(([v, t]) => `<p class="sm"><b>${v}</b> <span class="mute">${esc(t)}</span></p>`).join('')}<p class="sm mute" style="margin:8px 0 0">Coming later: ${LATER.join(', ').toLowerCase()}.</p></div>`;
     return h;
   }
@@ -1249,6 +1418,50 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     },
     restore: () => $('#restoreFile').click(),
+    signIn: async b => {
+      const v = auVals();
+      if (!v.email || !v.password) return auMsg('Enter your email and password.');
+      b.disabled = true; auMsg('Signing in…', true);
+      try { setAuth(await authCall('token?grant_type=password', v)); await afterSignIn(); }
+      catch (e) { auMsg(/invalid/i.test(e.message) ? 'Wrong email or password.' : /confirm/i.test(e.message) ? 'Confirm your email first: open the link we sent you, then sign in here.' : netMsg(e)); b.disabled = false; }
+    },
+    signUp: async b => {
+      const v = auVals();
+      if (!v.email || v.password.length < 6) return auMsg('Enter your email and a password of at least 6 characters.');
+      b.disabled = true; auMsg('Creating your account…', true);
+      try {
+        const j = await authCall('signup?redirect_to=' + encodeURIComponent(location.origin + location.pathname), v);
+        if (j.access_token) { setAuth(j); await afterSignIn(); }
+        else { auMsg('Check your email and tap the link to confirm your account. Then come back here and sign in.', true); b.disabled = false; }
+      } catch (e) { auMsg(netMsg(e)); b.disabled = false; }
+    },
+    forgotPw: async () => {
+      const v = auVals();
+      if (!v.email) return auMsg('Enter your email above, then tap Forgot password.');
+      try { await authCall('recover?redirect_to=' + encodeURIComponent(location.origin + location.pathname), { email: v.email }); auMsg('If that email has an account, a reset link is on its way.', true); }
+      catch (e) { auMsg(netMsg(e)); }
+    },
+    setPw: async b => {
+      const pw = ($('#npw') || {}).value || '', m = $('#npMsg');
+      if (pw.length < 6) { m.textContent = 'Use at least 6 characters.'; return; }
+      b.disabled = true;
+      try { await authCall('user', { password: pw }, await token()); closeSheet(); toast('Password saved. You are signed in.'); sync(); }
+      catch (e) { m.textContent = netMsg(e); b.disabled = false; }
+    },
+    syncNow: () => sync(),
+    signOut: async b => {
+      if (b.dataset.sure !== '1') {
+        b.disabled = true; b.textContent = 'Syncing…';
+        const ok = await sync();
+        if (!ok) { b.disabled = false; b.dataset.sure = '1'; b.textContent = 'Sign out anyway'; toast('Some changes have not synced yet. Signing out now would remove them from this device.'); return; }
+      }
+      const t = AU && AU.access_token;
+      if (t) fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t } }).catch(() => {});
+      AU = null; M = null; SY = { st: '', at: 0, err: '' }; jset(AK, null); jset(MK, null);
+      S = fresh(); localStorage.setItem(KEY, JSON.stringify(S));
+      applyTheme(); render();
+      toast('Signed out. Your data is safe in your account.');
+    },
     close: () => closeSheet(),
     closeBg: (b, ev) => { if (ev.target === b) closeSheet(); },
     undo: () => { if (undoSnap) { S = undoSnap; undoSnap = null; save(); render(); $('#toast').classList.remove('on'); } }
@@ -1329,7 +1542,8 @@
   // roll the Today view over at midnight if the app stays open
   let lastDay = today();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') { if (syncT) sync(); return; }
+    scheduleSync(0);
     const t = today();
     if (t !== lastDay) { if (D === lastDay) D = t; lastDay = t; if (!$('#sheetWrap').classList.contains('on')) render(); }
   });
@@ -1338,5 +1552,9 @@
   $('#ver').textContent = 'v' + VER;
   render();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  window.__summit = { S: () => S, fromUSDA, fromOFF, lookupBarcode, searchUSDA };
+  window.addEventListener('online', () => scheduleSync(0));
+  setInterval(() => { if (document.visibilityState === 'visible') scheduleSync(0); }, 60000);
+  if (syncOn()) scheduleSync(0);
+  if (pwReset && AU) sheet(vNewPw());
+  window.__summit = { S: () => S, sync, fromUSDA, fromOFF, lookupBarcode, searchUSDA };
 }
